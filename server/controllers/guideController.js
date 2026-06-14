@@ -165,11 +165,13 @@ const createGuideByAdmin = async (req, res) => {
       return res.status(400).json({ message: 'yearsExperience must be between 0 and 70.' });
     }
     if (photoDataUrl) {
-      if (!isImageDataUrl(photoDataUrl)) {
-        return res.status(400).json({ message: 'Guide photo must be a valid PNG/JPG/WEBP image upload.' });
-      }
-      if (photoDataUrl.length > MAX_GUIDE_PHOTO_DATA_URL_LENGTH) {
-        return res.status(400).json({ message: 'Guide photo size is too large. Please upload a smaller image.' });
+      if (photoDataUrl.startsWith('data:image/')) {
+        if (!isImageDataUrl(photoDataUrl)) {
+          return res.status(400).json({ message: 'Guide photo must be a valid PNG/JPG/WEBP image upload.' });
+        }
+        if (photoDataUrl.length > MAX_GUIDE_PHOTO_DATA_URL_LENGTH) {
+          return res.status(400).json({ message: 'Guide photo size is too large. Please upload a smaller image.' });
+        }
       }
     }
     if (bio.length > 500) {
@@ -250,8 +252,26 @@ const updateGuideByAdmin = async (req, res) => {
     const profile = await GuideProfile.findById(req.params.id).populate('user', 'name email mobile role');
     if (!profile) return res.status(404).json({ message: 'Guide profile not found.' });
 
-    if (typeof req.body.name === 'string') {
-      profile.user.name = req.body.name.trim() || profile.user.name;
+    if (typeof req.body.name === 'string' || typeof req.body.email === 'string' || typeof req.body.mobile === 'string') {
+      if (typeof req.body.name === 'string') {
+        profile.user.name = req.body.name.trim() || profile.user.name;
+      }
+      if (typeof req.body.email === 'string') {
+        const nextEmail = req.body.email.trim().toLowerCase();
+        if (nextEmail && nextEmail !== profile.user.email) {
+          const existing = await User.findOne({ email: nextEmail, _id: { $ne: profile.user._id } });
+          if (existing) return res.status(409).json({ message: 'Email is already in use.' });
+          profile.user.email = nextEmail;
+        }
+      }
+      if (typeof req.body.mobile === 'string') {
+        const nextMobile = req.body.mobile.replace(/\D/g, '');
+        if (nextMobile && nextMobile !== profile.user.mobile) {
+          const existing = await User.findOne({ mobile: nextMobile, _id: { $ne: profile.user._id } });
+          if (existing) return res.status(409).json({ message: 'Mobile is already in use.' });
+          profile.user.mobile = nextMobile;
+        }
+      }
       await profile.user.save();
     }
     if (typeof req.body.age !== 'undefined') {
@@ -266,11 +286,13 @@ const updateGuideByAdmin = async (req, res) => {
     if (typeof req.body.photoDataUrl === 'string' || typeof req.body.photoUrl === 'string') {
       const nextPhoto = sanitizePhotoDataUrl(req.body.photoDataUrl || req.body.photoUrl || '');
       if (nextPhoto) {
-        if (!isImageDataUrl(nextPhoto)) {
-          return res.status(400).json({ message: 'Guide photo must be a valid PNG/JPG/WEBP image upload.' });
-        }
-        if (nextPhoto.length > MAX_GUIDE_PHOTO_DATA_URL_LENGTH) {
-          return res.status(400).json({ message: 'Guide photo size is too large. Please upload a smaller image.' });
+        if (nextPhoto.startsWith('data:image/')) {
+          if (!isImageDataUrl(nextPhoto)) {
+            return res.status(400).json({ message: 'Guide photo must be a valid PNG/JPG/WEBP image upload.' });
+          }
+          if (nextPhoto.length > MAX_GUIDE_PHOTO_DATA_URL_LENGTH) {
+            return res.status(400).json({ message: 'Guide photo size is too large. Please upload a smaller image.' });
+          }
         }
       }
       profile.photoUrl = nextPhoto;
@@ -545,17 +567,6 @@ const verifyGuidePayment = async (req, res) => {
     
     await payment.save();
 
-    if (payment.staffCut > 0 && booking.guide) {
-      await Payout.create({
-        staffType: 'guide',
-        staffId: booking.guide,
-        amount: payment.staffCut,
-        sourceType: 'booking',
-        referenceId: booking._id,
-        status: 'pending'
-      });
-    }
-
     const refreshed = await GuideBooking.findById(booking._id).populate(guideBookingPopulate);
     return res.status(200).json({
       message: 'Payment verified successfully. Guide will confirm soon.',
@@ -650,6 +661,29 @@ const updateGuideBookingStatus = async (req, res) => {
       }
       booking.status = 'completed';
       booking.statusNote = 'Trip completed.';
+      
+      const Payout = require('../models/Payout');
+      const payoutExists = await Payout.findOne({ referenceId: booking._id, staffId: booking.guide });
+      if (!payoutExists && booking.guide) {
+        let staffAmount = booking.totalAmount * 0.85; // 85% fallback
+        if (booking.payment) {
+          const Payment = require('../models/Payment');
+          const paymentDoc = await Payment.findById(booking.payment);
+          if (paymentDoc && paymentDoc.staffCut > 0) {
+            staffAmount = paymentDoc.staffCut;
+          }
+        }
+        if (staffAmount > 0) {
+          await Payout.create({
+            staffType: 'guide',
+            staffId: booking.guide,
+            amount: staffAmount,
+            sourceType: 'booking',
+            referenceId: booking._id,
+            status: 'pending'
+          });
+        }
+      }
     }
 
     await booking.save();

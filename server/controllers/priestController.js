@@ -11,6 +11,7 @@ const {
   getRazorpayClient,
   hasRazorpayCredentials
 } = require('../utils/razorpay');
+const { sendPriestBookingUpdateEmail } = require('../utils/mailer');
 const {
   ALLOWED_PRIEST_TIME_SLOTS,
   PRIEST_SLOT_CAPACITY,
@@ -179,11 +180,13 @@ const createPriestByAdmin = async (req, res) => {
       return res.status(400).json({ message: 'Valid priest UPI ID is required (example: name@bank).' });
     }
     if (photoDataUrl) {
-      if (!isImageDataUrl(photoDataUrl)) {
-        return res.status(400).json({ message: 'Priest photo must be a valid PNG/JPG/WEBP image upload.' });
-      }
-      if (photoDataUrl.length > MAX_PRIEST_PHOTO_DATA_URL_LENGTH) {
-        return res.status(400).json({ message: 'Priest photo size is too large. Please upload a smaller image.' });
+      if (photoDataUrl.startsWith('data:image/')) {
+        if (!isImageDataUrl(photoDataUrl)) {
+          return res.status(400).json({ message: 'Priest photo must be a valid PNG/JPG/WEBP image upload.' });
+        }
+        if (photoDataUrl.length > MAX_PRIEST_PHOTO_DATA_URL_LENGTH) {
+          return res.status(400).json({ message: 'Priest photo size is too large. Please upload a smaller image.' });
+        }
       }
     }
 
@@ -250,8 +253,26 @@ const updatePriestByAdmin = async (req, res) => {
       return res.status(404).json({ message: 'Priest profile not found.' });
     }
 
-    if (typeof req.body.name === 'string') {
-      profile.user.name = req.body.name.trim() || profile.user.name;
+    if (typeof req.body.name === 'string' || typeof req.body.email === 'string' || typeof req.body.mobile === 'string') {
+      if (typeof req.body.name === 'string') {
+        profile.user.name = req.body.name.trim() || profile.user.name;
+      }
+      if (typeof req.body.email === 'string') {
+        const nextEmail = req.body.email.trim().toLowerCase();
+        if (nextEmail && nextEmail !== profile.user.email) {
+          const existing = await User.findOne({ email: nextEmail, _id: { $ne: profile.user._id } });
+          if (existing) return res.status(409).json({ message: 'Email is already in use.' });
+          profile.user.email = nextEmail;
+        }
+      }
+      if (typeof req.body.mobile === 'string') {
+        const nextMobile = req.body.mobile.replace(/\D/g, '');
+        if (nextMobile && nextMobile !== profile.user.mobile) {
+          const existing = await User.findOne({ mobile: nextMobile, _id: { $ne: profile.user._id } });
+          if (existing) return res.status(409).json({ message: 'Mobile is already in use.' });
+          profile.user.mobile = nextMobile;
+        }
+      }
       await profile.user.save();
     }
     if (typeof req.body.age !== 'undefined') {
@@ -264,11 +285,13 @@ const updatePriestByAdmin = async (req, res) => {
     if (typeof req.body.photoDataUrl === 'string' || typeof req.body.photoUrl === 'string') {
       const nextPhoto = sanitizePhotoDataUrl(req.body.photoDataUrl || req.body.photoUrl || '');
       if (nextPhoto) {
-        if (!isImageDataUrl(nextPhoto)) {
-          return res.status(400).json({ message: 'Priest photo must be a valid PNG/JPG/WEBP image upload.' });
-        }
-        if (nextPhoto.length > MAX_PRIEST_PHOTO_DATA_URL_LENGTH) {
-          return res.status(400).json({ message: 'Priest photo size is too large. Please upload a smaller image.' });
+        if (nextPhoto.startsWith('data:image/')) {
+          if (!isImageDataUrl(nextPhoto)) {
+            return res.status(400).json({ message: 'Priest photo must be a valid PNG/JPG/WEBP image upload.' });
+          }
+          if (nextPhoto.length > MAX_PRIEST_PHOTO_DATA_URL_LENGTH) {
+            return res.status(400).json({ message: 'Priest photo size is too large. Please upload a smaller image.' });
+          }
         }
       }
       profile.photoUrl = nextPhoto;
@@ -684,17 +707,6 @@ const verifyPriestPayment = async (req, res) => {
     
     await payment.save();
 
-    if (payment.staffCut > 0 && booking.priest) {
-      await Payout.create({
-        staffType: 'priest',
-        staffId: booking.priest,
-        amount: payment.staffCut,
-        sourceType: 'booking',
-        referenceId: booking._id,
-        status: 'pending'
-      });
-    }
-
     booking.status = 'confirmed';
     await booking.save();
 
@@ -946,8 +958,8 @@ const updatePriestBookingStatus = async (req, res) => {
     const currentStatus = normalizeStatus(booking.status);
 
     if (status === 'confirmed') {
-      if (currentStatus !== 'payment_submitted') {
-        return res.status(409).json({ message: 'Payment proof must be submitted before accepting this booking.' });
+      if (!['pending', 'payment_submitted'].includes(currentStatus)) {
+        return res.status(409).json({ message: 'Only pending or payment submitted requests can be confirmed.' });
       }
     }
 
@@ -958,17 +970,64 @@ const updatePriestBookingStatus = async (req, res) => {
     }
 
     if (status === 'cancelled') {
-      if (currentStatus === 'completed') {
-        return res.status(409).json({ message: 'Completed bookings cannot be cancelled.' });
+      if (['completed', 'cancelled'].includes(currentStatus)) {
+        return res.status(409).json({ message: 'This booking cannot be cancelled.' });
+      }
+    }
+
+    if (status === 'completed' && currentStatus !== 'completed') {
+      const Payout = require('../models/Payout');
+      const payoutExists = await Payout.findOne({ referenceId: booking._id, staffId: booking.priest });
+      if (!payoutExists && booking.priest) {
+        let staffAmount = booking.totalAmount * 0.65;
+        if (booking.payment) {
+          const Payment = require('../models/Payment');
+          const paymentDoc = await Payment.findById(booking.payment);
+          if (paymentDoc && paymentDoc.staffCut > 0) {
+            staffAmount = paymentDoc.staffCut;
+          }
+        }
+        if (staffAmount > 0) {
+          await Payout.create({
+            staffType: 'priest',
+            staffId: booking.priest,
+            amount: staffAmount,
+            sourceType: 'booking',
+            referenceId: booking._id,
+            status: 'pending'
+          });
+        }
       }
     }
 
     booking.status = status;
     await booking.save();
 
+    const refreshed = await PriestBooking.findById(booking._id).populate(priestBookingPopulate);
+
+    // Best-effort email notification to devotee.
+    const devoteeEmail = refreshed?.devotee?.email || '';
+    if (devoteeEmail) {
+      const statusLabel = String(refreshed.status || '').replace(/_/g, ' ');
+      const subject = `TirthOne Priest Seva Update: ${statusLabel}`;
+      let noteToSend = '';
+      if (status === 'confirmed') noteToSend = 'Priest has accepted your seva booking.';
+      else if (status === 'completed') noteToSend = 'Priest has marked the seva as completed.';
+      else if (status === 'cancelled') noteToSend = 'Priest has cancelled your seva booking.';
+
+      await sendPriestBookingUpdateEmail({
+        to: devoteeEmail,
+        name: refreshed?.devotee?.name || '',
+        booking: refreshed,
+        subject,
+        statusLabel,
+        note: noteToSend
+      });
+    }
+
     return res.status(200).json({
       message: 'Seva queue status updated successfully.',
-      booking: serializePriestBooking(booking)
+      booking: serializePriestBooking(refreshed)
     });
   } catch (error) {
     return res.status(500).json({ message: 'Server error.', error: error.message });

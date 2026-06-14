@@ -11,6 +11,8 @@ import Register from './pages/Register';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import BookPass from './pages/BookPass';
+import MyBookings from './pages/MyBookings';
+import MyPayouts from './pages/MyPayouts';
 import QrPass from './pages/QrPass';
 import GateScan from './pages/GateScan';
 import AdminDashboard from './pages/AdminDashboard';
@@ -57,6 +59,11 @@ function App() {
           <Route path="/book-pass" element={
             <ProtectedRoute allowedRoles={['devotee', 'admin']}>
               <BookPass />
+            </ProtectedRoute>
+          }/>
+          <Route path="/my-bookings" element={
+            <ProtectedRoute allowedRoles={['devotee', 'admin']}>
+              <MyBookings />
             </ProtectedRoute>
           }/>
           <Route path="/booking/:bookingId/qr" element={
@@ -140,6 +147,12 @@ function App() {
               <AdminLayout>
                 <AdminGuideManagement />
               </AdminLayout>
+            </ProtectedRoute>
+          }/>
+
+          <Route path="/my-payouts" element={
+            <ProtectedRoute allowedRoles={['priest', 'guide']}>
+              <MyPayouts />
             </ProtectedRoute>
           }/>
 

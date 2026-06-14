@@ -194,4 +194,69 @@ const sendGuideTripUpdateEmail = async ({ to, name, booking, subject, statusLabe
   }
 };
 
-module.exports = { sendOtpEmail, sendBookingConfirmationEmail, sendGuideTripUpdateEmail, hasEmailConfig };
+const sendPriestBookingUpdateEmail = async ({ to, name, booking, subject, statusLabel, note }) => {
+  if (!to) {
+    return { delivered: false, simulated: false, reason: 'Recipient email is missing.' };
+  }
+
+  const devoteeName = name || booking?.devotee?.name || 'Devotee';
+  const priestName = booking?.priest?.name || 'Priest';
+  const bookingDate = booking?.bookingDate
+    ? new Date(booking.bookingDate).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    })
+    : '-';
+  const amount = Number(booking?.totalAmount) || 0;
+  const status = statusLabel || String(booking?.status || 'updated').replace(/_/g, ' ');
+  const safeNote = String(note || booking?.statusNote || '').trim();
+  const subjectLine = subject || `TirthOne Priest Seva Update: ${status}`;
+
+  if (!hasEmailConfig()) {
+    console.log(`[DEV PRIEST EMAIL] to=${to} status=${status} date=${bookingDate} priest=${priestName} amount=${amount}`);
+    return { delivered: false, simulated: true };
+  }
+
+  try {
+    const mailer = getTransporter();
+    const html = `
+      <p>Namaste ${devoteeName},</p>
+      <p>Your priest seva request has an update.</p>
+      <p><strong>Status:</strong> ${status}</p>
+      <p><strong>Priest:</strong> ${priestName}</p>
+      <p><strong>Date:</strong> ${bookingDate}</p>
+      <p><strong>Ritual:</strong> ${booking?.ritualType || 'Abhishek'}</p>
+      <p><strong>Total:</strong> Rs. ${amount}</p>
+      ${safeNote ? `<p><strong>Note:</strong> ${safeNote}</p>` : ''}
+      <p>Jai Bhimashankar.</p>
+    `;
+
+    const text = [
+      `Namaste ${devoteeName},`,
+      'Your priest seva request has an update.',
+      `Status: ${status}`,
+      `Priest: ${priestName}`,
+      `Date: ${bookingDate}`,
+      `Ritual: ${booking?.ritualType || 'Abhishek'}`,
+      `Total: Rs. ${amount}`,
+      safeNote ? `Note: ${safeNote}` : null,
+      'Jai Bhimashankar.'
+    ].filter(Boolean).join('\n');
+
+    await mailer.sendMail({
+      from: process.env.SMTP_FROM,
+      to,
+      subject: subjectLine,
+      text,
+      html
+    });
+
+    return { delivered: true, simulated: false };
+  } catch (error) {
+    console.error('Priest seva update email failed:', error.message);
+    return { delivered: false, simulated: false, reason: error.message };
+  }
+};
+
+module.exports = { sendOtpEmail, sendBookingConfirmationEmail, sendGuideTripUpdateEmail, sendPriestBookingUpdateEmail, hasEmailConfig };

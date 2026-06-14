@@ -38,7 +38,7 @@ const GuideDashboard = () => {
   const [updatingId, setUpdatingId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [queueMode, setQueueMode] = useState('today');
+  const [queueMode, setQueueMode] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
   const loadQueue = async () => {
@@ -138,6 +138,9 @@ const GuideDashboard = () => {
         <section style={styles.actions}>
           <button style={styles.primaryBtn} type="button" onClick={loadQueue}>
             Refresh Requests
+          </button>
+          <button style={styles.secondaryBtn} type="button" onClick={() => navigate('/my-payouts')}>
+            My Earnings
           </button>
           <button style={styles.secondaryBtn} type="button" onClick={handleRaiseComplaint}>
             Raise Complaint

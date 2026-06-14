@@ -38,7 +38,7 @@ const PriestDashboard = () => {
   const [updatingId, setUpdatingId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [queueMode, setQueueMode] = useState('today');
+  const [queueMode, setQueueMode] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
   const loadQueue = async () => {
@@ -136,6 +136,9 @@ const PriestDashboard = () => {
         <section style={styles.actions}>
           <button style={styles.primaryBtn} type="button" onClick={loadQueue}>
             Refresh Queue
+          </button>
+          <button style={styles.secondaryBtn} type="button" onClick={() => navigate('/my-payouts')}>
+            My Earnings
           </button>
           <button style={styles.secondaryBtn} type="button" onClick={handleRaiseComplaint}>
             Raise Complaint
@@ -259,18 +262,26 @@ const PriestDashboard = () => {
 
                 <div style={styles.row}>
                   <button
-                    style={styles.confirmBtn}
+                    style={{
+                      ...styles.confirmBtn,
+                      opacity: (updatingId === item.id || !['pending', 'payment_submitted'].includes(String(item.status || '').toLowerCase())) ? 0.5 : 1,
+                      cursor: (updatingId === item.id || !['pending', 'payment_submitted'].includes(String(item.status || '').toLowerCase())) ? 'not-allowed' : 'pointer'
+                    }}
                     type="button"
                     onClick={() => updateStatus(item.id, 'confirmed')}
                     disabled={
                       updatingId === item.id ||
-                      String(item.status || '').toLowerCase() !== 'payment_submitted'
+                      !['pending', 'payment_submitted'].includes(String(item.status || '').toLowerCase())
                     }
                   >
                     {updatingId === item.id ? 'Updating...' : 'Accept Booking'}
                   </button>
                   <button
-                    style={styles.doneBtn}
+                    style={{
+                      ...styles.doneBtn,
+                      opacity: (updatingId === item.id || String(item.status || '').toLowerCase() !== 'confirmed') ? 0.5 : 1,
+                      cursor: (updatingId === item.id || String(item.status || '').toLowerCase() !== 'confirmed') ? 'not-allowed' : 'pointer'
+                    }}
                     type="button"
                     onClick={() => updateStatus(item.id, 'completed')}
                     disabled={
@@ -281,12 +292,16 @@ const PriestDashboard = () => {
                     {updatingId === item.id ? 'Updating...' : 'Mark Completed'}
                   </button>
                   <button
-                    style={styles.cancelBtn}
+                    style={{
+                      ...styles.cancelBtn,
+                      opacity: (updatingId === item.id || ['completed', 'cancelled'].includes(String(item.status || '').toLowerCase())) ? 0.5 : 1,
+                      cursor: (updatingId === item.id || ['completed', 'cancelled'].includes(String(item.status || '').toLowerCase())) ? 'not-allowed' : 'pointer'
+                    }}
                     type="button"
                     onClick={() => updateStatus(item.id, 'cancelled')}
                     disabled={
                       updatingId === item.id ||
-                      String(item.status || '').toLowerCase() === 'completed'
+                      ['completed', 'cancelled'].includes(String(item.status || '').toLowerCase())
                     }
                   >
                     {updatingId === item.id ? 'Updating...' : 'Cancel'}

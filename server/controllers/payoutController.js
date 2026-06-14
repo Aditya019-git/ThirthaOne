@@ -95,8 +95,36 @@ const handleBookingCancellationForPayouts = async (referenceIds) => {
   }
 };
 
+const getMyPayouts = async (req, res) => {
+  try {
+    const staffId = req.user.id;
+    const payouts = await Payout.find({ staffId }).sort({ createdAt: -1 }).lean();
+
+    // We need to populate the referenceId manually based on staffType
+    const PriestBooking = require('../models/PriestBooking');
+    const GuideBooking = require('../models/GuideBooking');
+
+    for (const payout of payouts) {
+      if (payout.sourceType === 'booking' && payout.referenceId) {
+        if (payout.staffType === 'priest') {
+          const pb = await PriestBooking.findById(payout.referenceId).populate('devotee', 'name mobile email').lean();
+          if (pb) payout.bookingDetails = pb;
+        } else if (payout.staffType === 'guide') {
+          const gb = await GuideBooking.findById(payout.referenceId).populate('devotee', 'name mobile email').lean();
+          if (gb) payout.bookingDetails = gb;
+        }
+      }
+    }
+
+    return res.status(200).json({ payouts });
+  } catch (error) {
+    return res.status(500).json({ message: 'Server error.', error: error.message });
+  }
+};
+
 module.exports = {
   getPayoutSummary,
   settlePayouts,
-  handleBookingCancellationForPayouts
+  handleBookingCancellationForPayouts,
+  getMyPayouts
 };

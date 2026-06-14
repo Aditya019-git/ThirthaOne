@@ -129,6 +129,10 @@ const Dashboard = () => {
           <div style={styles.etchIcon}>🗺️</div>
           <span style={styles.etchText}>Book Guide</span>
         </div>
+        <div onClick={() => navigate('/my-bookings')} style={styles.cardEtch}>
+          <div style={styles.etchIcon}>📜</div>
+          <span style={styles.etchText}>My Bookings</span>
+        </div>
         <div onClick={handleRaiseComplaint} style={styles.cardEtch}>
           <div style={styles.etchIcon}>📋</div>
           <span style={styles.etchText}>Raise Complaint</span>

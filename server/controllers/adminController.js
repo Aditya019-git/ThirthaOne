@@ -6,6 +6,7 @@ const GuideProfile = require('../models/GuideProfile');
 const PriestBooking = require('../models/PriestBooking');
 const GuideBooking = require('../models/GuideBooking');
 const { Parser } = require('json2csv');
+const ExcelJS = require('exceljs');
 const { handleBookingCancellationForPayouts } = require('./payoutController');
 
 const User = require('../models/User');
@@ -215,28 +216,41 @@ const generateCsvReport = async (req, res) => {
 
     const payments = await Payment.find({ createdAt: { $gte: today } }).populate('user', 'name');
     
-    const data = payments.map(p => ({
-      PaymentID: p._id.toString(),
-      User: p.user ? p.user.name : 'Guest',
-      Amount_INR: p.amount,
-      Status: p.status,
-      Type: p.comboBreakdown ? 'Combo' : 'Standard',
-      Date: p.createdAt.toLocaleString()
-    }));
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Daily Ledger');
 
-    if (data.length === 0) {
-      return res.status(404).json({ message: 'No records found for today to generate CSV.' });
-    }
+    // Define columns with widths for visibility
+    worksheet.columns = [
+      { header: 'PaymentID', key: 'id', width: 25 },
+      { header: 'User', key: 'user', width: 30 },
+      { header: 'Amount_INR', key: 'amount', width: 15 },
+      { header: 'Status', key: 'status', width: 12 },
+      { header: 'Type', key: 'type', width: 15 },
+      { header: 'Date', key: 'date', width: 25 }
+    ];
 
-    const parser = new Parser();
-    const csv = parser.parse(data);
+    payments.forEach(p => {
+      worksheet.addRow({
+        id: p._id.toString(),
+        user: p.user ? p.user.name : 'Guest',
+        amount: p.amount,
+        status: p.status,
+        type: p.comboBreakdown ? 'Combo' : 'Standard',
+        date: p.createdAt.toLocaleString()
+      });
+    });
 
-    res.header('Content-Type', 'text/csv');
-    res.attachment(`Daily_Report_${getTodayDateKey()}.csv`);
-    return res.send(csv);
+    // Bold the header row
+    worksheet.getRow(1).font = { bold: true };
+
+    res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.attachment(`Daily_Report_${getTodayDateKey()}.xlsx`);
+
+    await workbook.xlsx.write(res);
+    res.end();
 
   } catch (error) {
-    res.status(500).json({ message: 'Server error generating CSV', error: error.message });
+    res.status(500).json({ message: 'Server error generating Excel', error: error.message });
   }
 };
 
