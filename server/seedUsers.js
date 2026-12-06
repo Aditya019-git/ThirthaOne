@@ -26,6 +26,23 @@ const seedUsers = async () => {
     await User.findOneAndUpdate({ email: 'adityapande019@gmail.com' }, { $set: adminData }, { upsert: true, new: true, setDefaultsOnInsert: true });
     console.log('Admin user seeded: adityapande019@gmail.com / Tirtha@6565');
 
+    // 1b. Create Second Admin User (Sakshi Vaidya)
+    const secondAdminData = {
+      name: 'Sakshi Vaidya',
+      email: 'vaidyasakshi599@gmail.com',
+      mobile: '8080902056',
+      password: adminPassword,
+      role: 'admin',
+      isBlocked: false
+    };
+
+    await User.findOneAndUpdate(
+      { $or: [{ email: 'vaidyasakshi599@gmail.com' }, { mobile: '8080902056' }] },
+      { $set: secondAdminData },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    console.log('Admin user seeded: vaidyasakshi599@gmail.com (8080902056) / Tirtha@6565');
+
     // 2. Create Devotee User
     const devoteePassword = await bcrypt.hash('Ankita@2004', 10);
     const devoteeData = {
