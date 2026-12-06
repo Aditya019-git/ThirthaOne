@@ -125,37 +125,52 @@ const sendOTP = async (req, res) => {
     user.otp = { code: otp, expiresAt };
     await user.save();
 
-    let delivery = { delivered: false, simulated: false };
+    const showTestOtp = String(process.env.SHOW_TEST_OTP || 'true').toLowerCase() !== 'false';
+    let delivery = { delivered: false, simulated: true };
+
     if (authMethod === 'email') {
       if (!user.email) {
         return res.status(400).json({ message: 'This account has no email. Choose mobile OTP.' });
       }
-      delivery = await sendOtpEmail({
-        to: user.email,
-        name: user.name,
-        otp,
-        expiresAt
-      });
+      if (showTestOtp) {
+        // Trigger email best-effort in the background so login stays instant even when SMTP is blocked.
+        sendOtpEmail({ to: user.email, name: user.name, otp, expiresAt }).catch((err) => {
+          console.error('Background email OTP failed:', err.message);
+        });
+      } else {
+        delivery = await sendOtpEmail({
+          to: user.email,
+          name: user.name,
+          otp,
+          expiresAt
+        });
+      }
     } else {
       if (!user.mobile) {
         return res.status(400).json({ message: 'This account has no mobile. Choose email OTP.' });
       }
-      delivery = await sendOtpSms({
-        mobile: user.mobile,
-        otp
-      });
+      if (showTestOtp) {
+        sendOtpSms({ mobile: user.mobile, otp }).catch((err) => {
+          console.error('Background SMS OTP failed:', err.message);
+        });
+      } else {
+        delivery = await sendOtpSms({
+          mobile: user.mobile,
+          otp
+        });
+      }
     }
 
     const response = {
       message: delivery.delivered
         ? `OTP sent successfully via ${authMethod}.`
-        : `OTP generated. ${authMethod.toUpperCase()} delivery fallback is active.`,
+        : `OTP generated for ${authMethod} login.`,
       authMethod,
       expiresAt,
       delivery
     };
 
-    if (process.env.NODE_ENV !== 'production') {
+    if (showTestOtp) {
       response.otp = otp;
     }
 

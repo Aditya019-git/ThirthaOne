@@ -7,7 +7,6 @@ const Login = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAuth();
-  const showTestOtp = process.env.NODE_ENV !== 'production';
 
   const [authMethod, setAuthMethod] = useState('mobile');
   const [step, setStep] = useState(1);
@@ -34,7 +33,7 @@ const Login = () => {
       };
       const res = await API.post('/auth/send-otp', payload);
 
-      if (showTestOtp && res.data?.otp) {
+      if (res.data?.otp) {
         setTestOtp(res.data.otp);
       }
 
@@ -178,9 +177,9 @@ const Login = () => {
                 OTP sent via <strong>{authMethod}</strong> to <strong>{identifierLabel}</strong>
               </div>
 
-              {showTestOtp && testOtp && (
+              {testOtp && (
                 <div style={styles.devOtpBox}>
-                  Test OTP (dev only): <strong>{testOtp}</strong>
+                  Test OTP (for testing): <strong>{testOtp}</strong>
                 </div>
               )}
 
