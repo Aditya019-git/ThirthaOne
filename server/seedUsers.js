@@ -1,10 +1,12 @@
+const path = require('path');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const User = require('./models/User');
 
 const seedUsers = async () => {
   try {
-    await mongoose.connect('mongodb://localhost:27017/temple_db');
+    await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/temple_db');
     console.log('Connected to MongoDB');
 
     // Generate a random 10-digit mobile number to avoid duplicate key errors

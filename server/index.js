@@ -1,15 +1,19 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
 require('dotenv').config();
 const connectDB = require('./config/db');
+const ensureDefaultAdmin = require('./config/bootstrapAdmin');
 const { scheduleBookingReopenJob } = require('./jobs/bookingWindowCron');
 const { scheduleRefundEngineJob } = require('./jobs/refundEngineCron');
 const { handleRazorpayWebhook } = require('./controllers/bookingController');
 
 const app = express();
+app.set('trust proxy', 1);
 
-// 1. Connect to database
-connectDB();
+// 1. Connect to database and ensure an initial admin exists on fresh DBs
+connectDB().then(() => ensureDefaultAdmin());
 
 // 2. Import models
 require('./models/User');
@@ -49,15 +53,29 @@ app.use('/api/combo', comboRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/complaints', complaintRoutes);
 app.use('/api/payouts', payoutRoutes);
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', message: 'Bhimashankar Temple API is running' });
+});
 
 // 5. Schedulers
 scheduleBookingReopenJob();
 scheduleRefundEngineJob();
 
-// 6. Test route
-app.get('/', (req, res) => {
-  res.json({ message: 'Bhimashankar Temple API is running' });
-});
+// 6. Serve built React frontend for single-URL remote access, or API health check
+const clientBuildPath = path.join(__dirname, '..', 'client', 'build');
+if (fs.existsSync(clientBuildPath)) {
+  app.use(express.static(clientBuildPath));
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api')) {
+      return res.sendFile(path.join(clientBuildPath, 'index.html'));
+    }
+    return next();
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.json({ message: 'Bhimashankar Temple API is running' });
+  });
+}
 
 // 7. Start server
 const PORT = process.env.PORT || 5000;

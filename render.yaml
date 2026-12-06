@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: tirthone-temple-app
+    runtime: node
+    plan: free
+    buildCommand: npm --prefix server install && npm --prefix client install && CI=false npm --prefix client run build
+    startCommand: npm --prefix server start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CI
+        value: "false"
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ENABLE_RAZORPAY_PAYMENT
+        value: "false"
+      - key: VIP_PASS_PRICE_PER_PERSON
+        value: "500"
+      - key: RAZORPAY_WEBHOOK_SECRET
+        value: TirthOneWebhook2026
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
