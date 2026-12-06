@@ -5,6 +5,7 @@ const fs = require('fs');
 require('dotenv').config();
 const connectDB = require('./config/db');
 const ensureDefaultAdmin = require('./config/bootstrapAdmin');
+const ensureDefaultStaff = require('./config/bootstrapStaff');
 const { scheduleBookingReopenJob } = require('./jobs/bookingWindowCron');
 const { scheduleRefundEngineJob } = require('./jobs/refundEngineCron');
 const { handleRazorpayWebhook } = require('./controllers/bookingController');
@@ -12,8 +13,11 @@ const { handleRazorpayWebhook } = require('./controllers/bookingController');
 const app = express();
 app.set('trust proxy', 1);
 
-// 1. Connect to database and ensure an initial admin exists on fresh DBs
-connectDB().then(() => ensureDefaultAdmin());
+// 1. Connect to database and ensure initial admin + staff accounts exist
+connectDB().then(async () => {
+  await ensureDefaultAdmin();
+  await ensureDefaultStaff();
+});
 
 // 2. Import models
 require('./models/User');
